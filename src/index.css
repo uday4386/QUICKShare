@@ -58,3 +58,21 @@ body {
   white-space: pre;
   tab-size: 2;
 }
+
+textarea.payload-editor.text-input {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+.payload-display {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}

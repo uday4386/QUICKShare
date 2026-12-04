@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { FileUp, Send, Trash2, Type } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, Clipboard, Copy, Download, FileUp, Send, Trash2, Type, X } from 'lucide-react'
 import {
   createShare,
   deleteShare,
@@ -26,6 +26,30 @@ export function SendPanel() {
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<CreatedShareState | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    function showRetrievedText(event: Event) {
+      const retrievedText = (event as CustomEvent<string>).detail
+      setMode('text')
+      setText(retrievedText)
+      setCreated(null)
+      setError(null)
+    }
+
+    window.addEventListener('piloshare:text-retrieved', showRetrievedText)
+    function showRetrievedFiles() {
+      setMode('files')
+      setCreated(null)
+      setError(null)
+    }
+
+    window.addEventListener('piloshare:files-retrieved', showRetrievedFiles)
+    return () => {
+      window.removeEventListener('piloshare:text-retrieved', showRetrievedText)
+      window.removeEventListener('piloshare:files-retrieved', showRetrievedFiles)
+    }
+  }, [])
 
   const totalBytes = useMemo(
     () => files.reduce((sum, item) => sum + item.file.size, 0),
@@ -117,6 +141,18 @@ export function SendPanel() {
         })
       }
 
+      const historyName = shareFiles.length > 0
+        ? `${shareFiles[0].file.name}${shareFiles.length > 1 ? ` + ${shareFiles.length - 1} more` : ''}`
+        : (shareText.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Text share')
+      window.dispatchEvent(new CustomEvent('piloshare:share-created', {
+        detail: {
+          code: response.accessCode,
+          name: historyName,
+          kind: shareFiles.length > 0 ? (shareText.trim() ? 'Text + files' : 'Files') : 'Text',
+          action: 'Shared',
+          usedAt: new Date().toISOString(),
+        },
+      }))
       setCreated({
         accessCode: response.accessCode,
         shareId: response.shareId,
@@ -132,6 +168,36 @@ export function SendPanel() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function pasteText() {
+    try {
+      setText(await navigator.clipboard.readText())
+      setError(null)
+    } catch {
+      setError('Clipboard access is unavailable. Paste using Ctrl+V instead.')
+    }
+  }
+
+  async function copyText() {
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      setError('Could not copy text to the clipboard.')
+    }
+  }
+
+  function downloadText() {
+    if (!text) return
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'quick-share-text.txt'
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   async function handleDelete() {
@@ -152,11 +218,7 @@ export function SendPanel() {
   }
 
   return (
-    <section className="flex h-full flex-col rounded border border-gray-300 bg-white p-4 shadow-sm sm:p-5">
-      <div className="mb-4 border-b border-gray-200 pb-3">
-        <h2 className="text-lg font-bold text-gray-900">Send</h2>
-        <p className="text-sm text-gray-600">Choose Text or Files, then generate a code</p>
-      </div>
+    <section className="min-w-0">
 
       {error ? (
         <div className="mb-3">
@@ -191,7 +253,7 @@ export function SendPanel() {
           </div>
         </div>
       ) : (
-        <div className="flex flex-1 flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -223,12 +285,10 @@ export function SendPanel() {
 
           {mode === 'text' ? (
             <label className="block flex-1">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-gray-800">
-                  Large text / SAP payload
-                </span>
-                <span className="text-xs text-gray-500">
-                  Paste as-is (XML, IDoc, JSON, ABAP dump, etc.)
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-base font-semibold text-gray-700">Your text</span>
+                <span className="text-sm text-gray-600">
+                  {text.length.toLocaleString()} / {MAX_TEXT_CHARS.toLocaleString()} characters
                 </span>
               </div>
               <textarea
@@ -236,14 +296,14 @@ export function SendPanel() {
                 onChange={(e) => setText(e.target.value)}
                 disabled={busy}
                 spellCheck={false}
-                placeholder={`Paste full payload here...\n\nExample:\n<?xml version="1.0"?>\n<IDOC>...</IDOC>`}
-                className="payload-editor min-h-[420px] w-full resize-y rounded border border-gray-300 bg-gray-50 px-3 py-3 text-gray-900 outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-100 sm:min-h-[520px]"
+                placeholder="Type or paste the text you want on your other device"
+                className="payload-editor text-input h-[46vh] min-h-[220px] max-h-[440px] w-full resize-y rounded-2xl border border-gray-200 bg-white px-5 py-5 text-gray-900 shadow-sm outline-none placeholder:font-sans placeholder:text-base placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
-              <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-gray-500">
-                <span>Preserves spaces &amp; line breaks exactly</span>
-                <span>
-                  {text.length.toLocaleString()} / {MAX_TEXT_CHARS.toLocaleString()} chars
-                </span>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => void pasteText()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><Clipboard className="h-4 w-4" />Paste from clipboard</button>
+                <button type="button" onClick={() => void copyText()} disabled={!text || busy} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50">{copied ? <CheckCircle2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? 'Copied' : 'Copy text'}</button>
+                <button type="button" onClick={downloadText} disabled={!text || busy} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><Download className="h-4 w-4" />Download</button>
+                <button type="button" onClick={() => setText('')} disabled={!text || busy} className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-3 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"><X className="h-4 w-4" />Clear</button>
               </div>
             </label>
           ) : (
@@ -272,6 +332,11 @@ export function SendPanel() {
             </div>
           )}
 
+          <div
+            id="retrieved-files-slot"
+            className={mode === 'files' ? 'space-y-3' : 'hidden'}
+          />
+
           {progress ? (
             <div className="flex items-center gap-2 rounded border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
               <span className="spinner" />
@@ -283,10 +348,10 @@ export function SendPanel() {
             type="button"
             onClick={handleShare}
             disabled={busy}
-            className="mt-auto inline-flex items-center justify-center gap-2 rounded bg-blue-700 px-5 py-3 text-sm font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-auto inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {busy ? <span className="spinner border-white/30 border-t-white" /> : <Send className="h-4 w-4" />}
-            Generate Share Code
+            Save and get code
           </button>
         </div>
       )}

@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { Check, Copy, Download, Files, Inbox } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Download, Files, History, Inbox, X } from 'lucide-react'
 import {
   getDownloadUrls,
   getShare,
@@ -10,8 +11,30 @@ import type { RetrievedShare } from '../types'
 import { Alert } from './Alert'
 import { ExpiryBadge } from './ExpiryBadge'
 import { RemoteFileList } from './FileList'
+import { createZip } from '../lib/zip'
 
 type DownloadChoice = 'ask' | 'single' | 'bulk'
+
+interface HistoryEntry {
+  code: string
+  name: string
+  kind: string
+  action: 'Shared' | 'Retrieved'
+  usedAt: string
+}
+
+function loadHistory(): HistoryEntry[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('piloshare-history') ?? '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is HistoryEntry =>
+      item && typeof item.code === 'string' && typeof item.name === 'string' &&
+      typeof item.kind === 'string' && typeof item.usedAt === 'string',
+    ).slice(0, 5)
+  } catch {
+    return []
+  }
+}
 
 export function ReceivePanel() {
   const [code, setCode] = useState('')
@@ -20,8 +43,35 @@ export function ReceivePanel() {
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [share, setShare] = useState<RetrievedShare | null>(null)
-  const [copied, setCopied] = useState(false)
   const [downloadChoice, setDownloadChoice] = useState<DownloadChoice>('ask')
+  const [history, setHistory] = useState<HistoryEntry[]>(loadHistory)
+  const [historyOpen, setHistoryOpen] = useState(false)
+
+  const recordHistory = useCallback((entry: HistoryEntry) => {
+    setHistory((previous) => {
+      const next = [entry, ...previous.filter((item) => item.code !== entry.code)].slice(0, 5)
+      try {
+        localStorage.setItem('piloshare-history', JSON.stringify(next))
+      } catch {
+        // Keep the current session history available if browser storage is unavailable.
+      }
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    function clearRetrievedShare(event: Event) {
+      setCode('')
+      setShare(null)
+      setError(null)
+      setDownloadChoice('ask')
+      const detail = (event as CustomEvent<HistoryEntry>).detail
+      if (detail?.code && detail.name && detail.kind) recordHistory(detail)
+    }
+
+    window.addEventListener('piloshare:share-created', clearRetrievedShare)
+    return () => window.removeEventListener('piloshare:share-created', clearRetrievedShare)
+  }, [recordHistory])
 
   function onCodeChange(value: string) {
     const digits = value.replace(/\D/g, '').slice(0, 6)
@@ -47,6 +97,26 @@ export function ReceivePanel() {
     try {
       const result = await getShare(code)
       setShare(result)
+      const historyName = result.files.length > 0
+        ? `${result.files[0].filename}${result.files.length > 1 ? ` + ${result.files.length - 1} more` : ''}`
+        : (result.textContent?.trim().replace(/\s+/g, ' ').slice(0, 40) || 'Text share')
+      recordHistory({
+        code: result.accessCode,
+        name: historyName,
+        kind: result.files.length > 0
+          ? (result.textContent?.trim() ? 'Text + files' : 'Files')
+          : 'Text',
+        action: 'Retrieved',
+        usedAt: new Date().toISOString(),
+      })
+      if (result.textContent !== null) {
+        window.dispatchEvent(
+          new CustomEvent('piloshare:text-retrieved', { detail: result.textContent }),
+        )
+      }
+      if (result.files.length > 0) {
+        window.dispatchEvent(new Event('piloshare:files-retrieved'))
+      }
       if (result.files.length <= 1) {
         setDownloadChoice('single')
       }
@@ -55,13 +125,6 @@ export function ReceivePanel() {
     } finally {
       setBusy(false)
     }
-  }
-
-  async function copyText() {
-    if (!share?.textContent) return
-    await navigator.clipboard.writeText(share.textContent)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
   }
 
   async function downloadOne(fileId: string) {
@@ -92,10 +155,26 @@ export function ReceivePanel() {
         accessCode: share.accessCode,
         all: true,
       })
+      const zipEntries: Array<{ filename: string; data: Blob }> = []
+      const usedNames = new Set<string>()
       for (const item of downloads) {
-        triggerBrowserDownload(item.url, item.filename)
-        await new Promise((r) => setTimeout(r, 250))
+        const response = await fetch(item.url)
+        if (!response.ok) throw new Error(`Could not download ${item.filename}`)
+        let filename = item.filename
+        let index = 2
+        while (usedNames.has(filename.toLocaleLowerCase())) {
+          const dot = item.filename.lastIndexOf('.')
+          const stem = dot > 0 ? item.filename.slice(0, dot) : item.filename
+          const extension = dot > 0 ? item.filename.slice(dot) : ''
+          filename = `${stem} (${index++})${extension}`
+        }
+        usedNames.add(filename.toLocaleLowerCase())
+        zipEntries.push({ filename, data: await response.blob() })
       }
+      const archive = await createZip(zipEntries)
+      const archiveUrl = URL.createObjectURL(archive)
+      triggerBrowserDownload(archiveUrl, `PiloShare-${share.accessCode}.zip`)
+      window.setTimeout(() => URL.revokeObjectURL(archiveUrl), 60_000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Bulk download failed')
     } finally {
@@ -103,16 +182,83 @@ export function ReceivePanel() {
     }
   }
 
-  const hasText = Boolean(share?.textContent?.trim())
   const hasFiles = Boolean(share && share.files.length > 0)
   const multiFiles = Boolean(share && share.files.length > 1)
+  const filesSlot = typeof document !== 'undefined'
+    ? document.getElementById('retrieved-files-slot')
+    : null
 
   return (
-    <section className="flex h-full flex-col rounded border border-gray-300 bg-white p-4 shadow-sm sm:p-5">
-      <div className="mb-4 border-b border-gray-200 pb-3">
-        <h2 className="text-lg font-bold text-gray-900">Receive</h2>
-        <p className="text-sm text-gray-600">Enter code to open shared text or files</p>
+    <section className="flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] sm:p-6">
+      <div className="mb-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-gray-950">Retrieve</h2>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+          >
+            <History className="h-4 w-4" /> History
+          </button>
+        </div>
+        <p className="mt-2 text-base text-gray-600">Enter the code from the other device.</p>
       </div>
+
+      {historyOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHistoryOpen(false)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="history-title"
+            className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6"
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 id="history-title" className="text-lg font-bold text-gray-950">Recent history</h3>
+                <p className="mt-1 text-sm text-gray-500">Your last five shares and retrieved codes on this device.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close history"
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {history.length > 0 ? (
+              <ul className="max-h-[60vh] space-y-2 overflow-y-auto">
+                {history.map((entry) => (
+                  <li key={`${entry.code}-${entry.usedAt}`} className="rounded-xl border border-gray-200 p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="break-words font-semibold text-gray-900">{entry.name}</p>
+                        <p className="mt-1 text-sm text-gray-600">{entry.kind} · {entry.action}</p>
+                      </div>
+                      <span className="rounded-md bg-blue-50 px-2.5 py-1 font-mono text-base font-bold tracking-wider text-blue-800">
+                        {entry.code}
+                      </span>
+                    </div>
+                    <time className="mt-2 block text-xs text-gray-500" dateTime={entry.usedAt}>
+                      {new Date(entry.usedAt).toLocaleString()}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                No share history yet. Shared or retrieved codes will appear here.
+              </p>
+            )}
+          </section>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="mb-3">
@@ -121,28 +267,25 @@ export function ReceivePanel() {
       ) : null}
 
       <div className="mb-4">
-        <label className="mb-1.5 block text-sm font-semibold text-gray-800" htmlFor="access-code">
-          Access code
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-3">
           <input
             id="access-code"
             inputMode="numeric"
             autoComplete="one-time-code"
-            placeholder="000000"
+            placeholder="6-digit code"
             value={code}
             onChange={(e) => onCodeChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void handleRetrieve()
             }}
             disabled={busy}
-            className="w-full rounded border border-gray-300 bg-white px-3 py-2.5 text-center text-2xl font-bold tracking-[0.35em] text-gray-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 sm:text-left"
+            className="w-full rounded-xl border border-gray-200 bg-white px-3 py-3 text-center text-2xl font-bold tracking-[0.2em] text-gray-700 outline-none placeholder:text-lg placeholder:tracking-[0.12em] placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           />
           <button
             type="button"
             onClick={handleRetrieve}
             disabled={busy}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded bg-blue-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-60"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60"
           >
             {busy ? <span className="spinner border-white/30 border-t-white" /> : null}
             Retrieve
@@ -159,25 +302,6 @@ export function ReceivePanel() {
             </p>
             <ExpiryBadge expiresAt={share.expiresAt} />
           </div>
-
-          {hasText ? (
-            <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-gray-900">Shared text / payload</h3>
-                <button
-                  type="button"
-                  onClick={copyText}
-                  className="inline-flex items-center gap-1.5 rounded border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5 text-green-700" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? 'Copied' : 'Copy Full Text'}
-                </button>
-              </div>
-              <pre className="payload-editor max-h-[420px] min-h-[220px] overflow-auto rounded border border-gray-300 bg-gray-50 px-3 py-3 text-gray-900">
-                {share.textContent}
-              </pre>
-            </div>
-          ) : null}
 
           {hasFiles ? (
             <div className="space-y-3">
@@ -215,7 +339,7 @@ export function ReceivePanel() {
                       ) : (
                         <Files className="h-4 w-4" />
                       )}
-                      Bulk Download All
+                      Bulk Download ZIP
                     </button>
                   </div>
                 </div>
@@ -237,20 +361,34 @@ export function ReceivePanel() {
                       </button>
                     </div>
                   ) : null}
+                  {!filesSlot ? (
+                    <RemoteFileList
+                      files={share.files}
+                      downloadingId={downloadingId}
+                      onDownload={downloadOne}
+                    />
+                  ) : null}
+                </div>
+              )}
+
+              {filesSlot ? createPortal(
+                <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+                  <h3 className="text-sm font-bold text-gray-900">Retrieved files</h3>
                   <RemoteFileList
                     files={share.files}
                     downloadingId={downloadingId}
                     onDownload={downloadOne}
                   />
-                </div>
-              )}
+                </div>,
+                filesSlot,
+              ) : null}
 
               {downloadChoice === 'bulk' && multiFiles ? (
                 <div className="space-y-3 rounded border border-gray-300 bg-gray-50 p-3">
                   <p className="text-sm text-gray-700">
                     {downloadingAll
-                      ? 'Downloading all files… allow multiple downloads in the browser if asked.'
-                      : `Bulk download started for ${share.files.length} files.`}
+                      ? 'Downloading files and preparing a ZIP archive…'
+                      : `ZIP archive prepared for ${share.files.length} files.`}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -264,7 +402,7 @@ export function ReceivePanel() {
                       ) : (
                         <Files className="h-3.5 w-3.5" />
                       )}
-                      Download All Again
+                      Download ZIP Again
                     </button>
                     <button
                       type="button"
@@ -279,7 +417,7 @@ export function ReceivePanel() {
             </div>
           ) : null}
 
-          {!hasText && !hasFiles ? (
+          {!share.textContent?.trim() && !hasFiles ? (
             <p className="rounded border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
               This share has no text or uploaded files.
             </p>
