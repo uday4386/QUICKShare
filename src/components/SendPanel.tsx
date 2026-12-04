@@ -297,7 +297,7 @@ export function SendPanel() {
                 disabled={busy}
                 spellCheck={false}
                 placeholder="Type or paste the text you want on your other device"
-                className="payload-editor text-input h-[46vh] min-h-[220px] max-h-[440px] w-full resize-y rounded-2xl border border-gray-200 bg-white px-5 py-5 text-gray-900 shadow-sm outline-none placeholder:font-sans placeholder:text-base placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                className="payload-editor text-input h-[55vh] min-h-[220px] max-h-[520px] w-full resize-y rounded-2xl border border-gray-200 bg-white px-5 py-5 text-gray-900 shadow-sm outline-none placeholder:font-sans placeholder:text-base placeholder:text-gray-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => void pasteText()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"><Clipboard className="h-4 w-4" />Paste from clipboard</button>

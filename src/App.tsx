@@ -9,7 +9,7 @@ export default function App() {
     <div className="min-h-screen bg-gray-100">
       <Header />
 
-      <main className="mx-auto w-full max-w-[1500px] px-4 py-5 pb-12">
+      <main className="mx-auto w-full max-w-[1500px] px-4 py-5 pb-5">
         {!isConfigured ? (
           <div className="mb-4">
             <Alert
@@ -24,9 +24,6 @@ export default function App() {
           <ReceivePanel />
         </div>
 
-        <footer className="mt-6 text-center text-sm text-gray-600">
-          No signup · No login · Content expires after 24 hours · Suitable for large SAP text payloads
-        </footer>
       </main>
     </div>
   )
