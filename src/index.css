@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", "Noto Sans", Tahoma, sans-serif;
+  --font-mono: "Consolas", "Courier New", ui-monospace, monospace;
+  --color-ink: #1f2937;
+  --color-muted: #6b7280;
+  --color-line: #d1d5db;
+  --color-panel: #ffffff;
+  --color-brand: #1d4ed8;
+  --color-brand-deep: #1e40af;
+  --color-surface: #f3f4f6;
+  --color-ok: #047857;
+  --color-danger: #b91c1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  background: #f3f4f6;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(29, 78, 216, 0.18);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 2px solid rgba(29, 78, 216, 0.25);
+  border-top-color: var(--color-brand);
+  border-radius: 999px;
+  animation: spin 0.7s linear infinite;
+}
+
+.payload-editor {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 2;
+}

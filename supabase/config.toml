@@ -1,0 +1,44 @@
+# Supabase local / CLI project config for Quick Share
+# https://supabase.com/docs/guides/cli/config
+
+project_id = "quick-share"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[storage]
+enabled = true
+file_size_limit = "1GB"
+
+[auth]
+enabled = true
+
+[functions.create-share]
+verify_jwt = false
+
+[functions.get-share]
+verify_jwt = false
+
+[functions.get-download-url]
+verify_jwt = false
+
+[functions.delete-share]
+verify_jwt = false
+
+[functions.finalize-share]
+verify_jwt = false
+
+[functions.cleanup-expired]
+verify_jwt = false
