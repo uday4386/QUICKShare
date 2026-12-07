@@ -1,13 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Upload } from 'lucide-react'
-import { ACCEPT_ATTR, ACCEPTED_EXTENSIONS, MAX_FILES, MAX_TOTAL_BYTES } from '../lib/constants'
+import { MAX_FILES, MAX_TOTAL_BYTES } from '../lib/constants'
 import { formatBytes } from '../lib/format'
-
-function isAccepted(file: File): boolean {
-  const name = file.name.toLowerCase()
-  return ACCEPTED_EXTENSIONS.some((ext) => name.endsWith(ext))
-}
 
 export function FileDropzone({
   currentCount,
@@ -29,14 +24,11 @@ export function FileDropzone({
       const incoming = Array.from(list)
       if (incoming.length === 0) return
 
-      const accepted = incoming.filter(isAccepted)
-      const rejected = incoming.length - accepted.length
-
       let remainingSlots = Math.max(0, MAX_FILES - currentCount)
       let remainingBytes = Math.max(0, MAX_TOTAL_BYTES - currentBytes)
       const kept: File[] = []
 
-      for (const file of accepted) {
+      for (const file of incoming) {
         if (remainingSlots <= 0) break
         if (file.size > remainingBytes) continue
         kept.push(file)
@@ -45,8 +37,7 @@ export function FileDropzone({
       }
 
       const messages: string[] = []
-      if (rejected > 0) messages.push(`${rejected} unsupported file(s) skipped`)
-      if (kept.length < accepted.length) {
+      if (kept.length < incoming.length) {
         messages.push('Some files skipped due to 1 GB / 50 file limits')
       }
       setHint(messages.length ? messages.join('. ') : null)
@@ -98,7 +89,6 @@ export function FileDropzone({
           ref={inputRef}
           type="file"
           multiple
-          accept={ACCEPT_ATTR}
           className="hidden"
           disabled={disabled}
           onChange={(e) => {

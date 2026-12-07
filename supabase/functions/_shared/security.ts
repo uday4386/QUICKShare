@@ -1,19 +1,3 @@
-const BLOCKED_EXTENSIONS = new Set([
-  'exe', 'bat', 'cmd', 'com', 'msi', 'scr', 'ps1', 'vbs', 'js', 'jar',
-  'dll', 'sys', 'sh', 'bash', 'zsh', 'apk', 'ipa', 'deb', 'rpm',
-])
-
-const ALLOWED_EXTENSIONS = new Set([
-  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'odt', 'ods', 'odp',
-  'dat', 'idoc', 'sap',
-  'zip', 'rar', '7z', 'tar', 'gz',
-  'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'heic', 'tif', 'tiff',
-  'mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac',
-  'mp4', 'webm', 'mov', 'avi', 'mkv',
-  'msg', 'eml',
-  'json', 'xml', 'md', 'log', 'html', 'htm',
-])
-
 export const MAX_TOTAL_BYTES = 1024 * 1024 * 1024 // 1 GB
 export const MAX_FILES = 50
 export const MAX_TEXT_CHARS = 2_000_000 // SAP payloads / large text dumps
@@ -81,12 +65,6 @@ export function sanitizeFilename(name: string): string {
   return cleaned || 'file'
 }
 
-export function fileExtension(filename: string): string {
-  const parts = filename.toLowerCase().split('.')
-  if (parts.length < 2) return ''
-  return parts.pop() ?? ''
-}
-
 export function validateFileMeta(
   filename: string,
   mimeType: string,
@@ -95,13 +73,6 @@ export function validateFileMeta(
   if (!filename || filename.length > 255) return 'Invalid filename'
   if (!Number.isFinite(size) || size <= 0) return 'Invalid file size'
   if (size > MAX_TOTAL_BYTES) return 'File exceeds 1 GB limit'
-
-  const ext = fileExtension(filename)
-  if (!ext) return 'Files must have an extension'
-  if (BLOCKED_EXTENSIONS.has(ext)) return `File type .${ext} is not allowed`
-  if (!ALLOWED_EXTENSIONS.has(ext)) {
-    return `Unsupported file type .${ext}`
-  }
 
   if (!mimeType || mimeType.length > 200) return 'Invalid MIME type'
   if (/[<>\r\n]/.test(mimeType)) return 'Invalid MIME type'
