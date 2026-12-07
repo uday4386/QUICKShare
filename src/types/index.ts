@@ -24,6 +24,7 @@ export interface SharedFileInfo {
   filename: string
   size: number
   mimeType: string
+  parts?: SharedFileInfo[]
 }
 
 export interface RetrievedShare {

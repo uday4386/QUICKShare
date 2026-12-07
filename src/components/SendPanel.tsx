@@ -7,6 +7,7 @@ import {
   uploadFileToSignedUrl,
 } from '../lib/api'
 import { MAX_TEXT_CHARS } from '../lib/constants'
+import { prepareUploadFiles } from '../lib/largeFiles'
 import { formatBytes } from '../lib/format'
 import { isConfigured } from '../lib/supabase'
 import type { CreatedShareState, SelectedFile } from '../types'
@@ -109,28 +110,56 @@ export function SendPanel() {
     setProgress('Creating share…')
 
     try {
+      const uploadFiles = prepareUploadFiles(shareFiles.map(({ file }) => file))
       const response = await createShare({
         textContent: shareText,
-        files: shareFiles.map(({ file }) => ({
+        files: uploadFiles.map(({ file }) => ({
           filename: file.name,
           mimeType: file.type || 'application/octet-stream',
           size: file.size,
         })),
       })
 
-      const uploadedIds: string[] = []
-
-      for (let i = 0; i < response.uploads.length; i++) {
-        const target = response.uploads[i]
-        const local = shareFiles[i]
-        if (!local) {
-          throw new Error(`Missing local file for upload target ${target.filename}`)
-        }
-
-        setProgress(`Uploading ${i + 1}/${response.uploads.length}: ${local.file.name}`)
-        await uploadFileToSignedUrl(target, local.file, () => undefined)
-        uploadedIds.push(target.fileId)
+      if (response.uploads.length !== uploadFiles.length) {
+        throw new Error('The server returned an incomplete set of upload links.')
       }
+
+      const uploadedIds = new Array<string>(response.uploads.length)
+      const uploadBytes = uploadFiles.reduce((sum, item) => sum + item.file.size, 0)
+      let completedBytes = 0
+      let nextUploadIndex = 0
+      const activeProgress = new Map<number, number>()
+
+      const uploadWorker = async () => {
+        while (true) {
+          const index = nextUploadIndex++
+          if (index >= response.uploads.length) return
+
+          const target = response.uploads[index]
+          const local = uploadFiles[index]
+          if (!target || !local) {
+            throw new Error(`Missing local file for upload target ${target?.filename ?? index + 1}`)
+          }
+
+          setProgress(`Uploading ${index + 1}/${response.uploads.length}: ${local.label} · 0%`)
+          await uploadFileToSignedUrl(target, local.file, (filePct) => {
+            activeProgress.set(index, local.file.size * filePct / 100)
+            const inFlightBytes = Array.from(activeProgress.values())
+              .reduce((sum, bytes) => sum + bytes, 0)
+            const totalPct = uploadBytes > 0
+              ? Math.min(100, Math.floor(((completedBytes + inFlightBytes) / uploadBytes) * 100))
+              : 100
+            setProgress(`Uploading ${index + 1}/${response.uploads.length}: ${local.label} · ${totalPct}%`)
+          })
+          completedBytes += local.file.size
+          activeProgress.delete(index)
+          uploadedIds[index] = target.fileId
+        }
+      }
+
+      await Promise.all(
+        Array.from({ length: Math.min(2, response.uploads.length) }, () => uploadWorker()),
+      )
 
       if (uploadedIds.length > 0) {
         setProgress('Finalizing…')

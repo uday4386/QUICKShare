@@ -85,6 +85,9 @@ export function FileDropzone({
         <p className="mt-1 text-xs text-gray-500">
           or click to browse · up to {formatBytes(MAX_TOTAL_BYTES)} total
         </p>
+        <p className="mt-1 text-xs text-gray-500">
+          Files over 50 MB are split into parts and restored when downloaded.
+        </p>
         <input
           ref={inputRef}
           type="file"

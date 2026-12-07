@@ -1,4 +1,5 @@
 export const MAX_TOTAL_BYTES = 1024 * 1024 * 1024 // 1 GB
+export const MAX_STORAGE_OBJECT_BYTES = 50_000_000 // Supabase Free per-file limit
 export const MAX_FILES = 50
 export const MAX_TEXT_CHARS = 2_000_000 // SAP payloads / large text dumps
 export const SIGNED_UPLOAD_TTL = 60 * 30 // 30 minutes
@@ -72,7 +73,7 @@ export function validateFileMeta(
 ): string | null {
   if (!filename || filename.length > 255) return 'Invalid filename'
   if (!Number.isFinite(size) || size <= 0) return 'Invalid file size'
-  if (size > MAX_TOTAL_BYTES) return 'File exceeds 1 GB limit'
+  if (size > MAX_STORAGE_OBJECT_BYTES) return 'Each stored file must be 50 MB or smaller'
 
   if (!mimeType || mimeType.length > 200) return 'Invalid MIME type'
   if (/[<>\r\n]/.test(mimeType)) return 'Invalid MIME type'

@@ -6,6 +6,7 @@ import {
   getShare,
   triggerBrowserDownload,
 } from '../lib/api'
+import { expandLargeFiles } from '../lib/largeFiles'
 import { isConfigured } from '../lib/supabase'
 import type { RetrievedShare } from '../types'
 import { Alert } from './Alert'
@@ -95,7 +96,7 @@ export function ReceivePanel() {
 
     setBusy(true)
     try {
-      const result = await getShare(code)
+      const result = await expandLargeFiles(await getShare(code))
       setShare(result)
       const historyName = result.files.length > 0
         ? `${result.files[0].filename}${result.files.length > 1 ? ` + ${result.files.length - 1} more` : ''}`
@@ -132,6 +133,29 @@ export function ReceivePanel() {
     setDownloadingId(fileId)
     setError(null)
     try {
+      const file = share.files.find((candidate) => candidate.id === fileId)
+      if (!file) throw new Error('File is no longer available in this share.')
+
+      if (file.parts?.length) {
+        const downloads = await getDownloadUrls({
+          accessCode: share.accessCode,
+          all: true,
+        })
+        const downloadsById = new Map(downloads.map((item) => [item.fileId, item]))
+        const chunks: Blob[] = []
+        for (const part of file.parts) {
+          const item = downloadsById.get(part.id)
+          if (!item) throw new Error(`Download link unavailable for ${part.filename}`)
+          const response = await fetch(item.url)
+          if (!response.ok) throw new Error(`Could not download ${part.filename}`)
+          chunks.push(await response.blob())
+        }
+        const blobUrl = URL.createObjectURL(new Blob(chunks, { type: file.mimeType }))
+        triggerBrowserDownload(blobUrl, file.filename)
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+        return
+      }
+
       const downloads = await getDownloadUrls({
         accessCode: share.accessCode,
         fileId,
@@ -155,21 +179,40 @@ export function ReceivePanel() {
         accessCode: share.accessCode,
         all: true,
       })
+      const downloadsById = new Map(downloads.map((item) => [item.fileId, item]))
       const zipEntries: Array<{ filename: string; data: Blob }> = []
       const usedNames = new Set<string>()
-      for (const item of downloads) {
-        const response = await fetch(item.url)
-        if (!response.ok) throw new Error(`Could not download ${item.filename}`)
-        let filename = item.filename
+
+      for (const file of share.files) {
+        let data: Blob
+        if (file.parts?.length) {
+          const chunks: Blob[] = []
+          for (const part of file.parts) {
+            const item = downloadsById.get(part.id)
+            if (!item) throw new Error(`Download link unavailable for ${part.filename}`)
+            const response = await fetch(item.url)
+            if (!response.ok) throw new Error(`Could not download ${part.filename}`)
+            chunks.push(await response.blob())
+          }
+          data = new Blob(chunks, { type: file.mimeType })
+        } else {
+          const item = downloadsById.get(file.id)
+          if (!item) throw new Error(`Download link unavailable for ${file.filename}`)
+          const response = await fetch(item.url)
+          if (!response.ok) throw new Error(`Could not download ${file.filename}`)
+          data = await response.blob()
+        }
+
+        let filename = file.filename
         let index = 2
         while (usedNames.has(filename.toLocaleLowerCase())) {
-          const dot = item.filename.lastIndexOf('.')
-          const stem = dot > 0 ? item.filename.slice(0, dot) : item.filename
-          const extension = dot > 0 ? item.filename.slice(dot) : ''
+          const dot = file.filename.lastIndexOf('.')
+          const stem = dot > 0 ? file.filename.slice(0, dot) : file.filename
+          const extension = dot > 0 ? file.filename.slice(dot) : ''
           filename = `${stem} (${index++})${extension}`
         }
         usedNames.add(filename.toLocaleLowerCase())
-        zipEntries.push({ filename, data: await response.blob() })
+        zipEntries.push({ filename, data })
       }
       const archive = await createZip(zipEntries)
       const archiveUrl = URL.createObjectURL(archive)

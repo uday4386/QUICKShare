@@ -47,36 +47,27 @@ export async function uploadFileToSignedUrl(
 ): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured')
 
-  // Prefer SDK signed upload (handles token correctly)
-  const { error } = await supabase.storage
-    .from('shared-files')
-    .uploadToSignedUrl(target.path, target.token, file, {
-      contentType: file.type || 'application/octet-stream',
-      upsert: false,
-    })
-
-  if (error) {
-    // Fallback: PUT to signed URL for environments where SDK upload helper differs
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest()
-      xhr.open('PUT', target.signedUrl)
-      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && onProgress) {
-          onProgress(Math.round((event.loaded / event.total) * 100))
-        }
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', target.signedUrl)
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100))
       }
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) resolve()
-        else reject(new Error(`Upload failed for ${file.name}`))
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100)
+        resolve()
+      } else {
+        reject(new Error(`Upload failed for ${file.name} (HTTP ${xhr.status})`))
       }
-      xhr.onerror = () => reject(new Error(`Upload failed for ${file.name}`))
-      xhr.send(file)
-    })
-    return
-  }
-
-  onProgress?.(100)
+    }
+    xhr.onerror = () => reject(new Error(`Upload failed for ${file.name}`))
+    xhr.onabort = () => reject(new Error(`Upload cancelled for ${file.name}`))
+    xhr.send(file)
+  })
 }
 
 export async function finalizeShare(input: {
