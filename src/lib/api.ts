@@ -61,10 +61,30 @@ export async function uploadFileToSignedUrl(
         onProgress?.(100)
         resolve()
       } else {
-        reject(new Error(`Upload failed for ${file.name} (HTTP ${xhr.status})`))
+        let serverMessage = ''
+        try {
+          const body = JSON.parse(xhr.responseText) as Record<string, unknown>
+          const message = body.message ?? body.error
+          if (typeof message === 'string') serverMessage = message
+        } catch {
+          // Keep the HTTP status if Storage returned a non-JSON response.
+        }
+
+        const limitError = xhr.status === 413 || /too large|size limit|quota|maximum allowed size/i.test(serverMessage)
+        if (limitError) {
+          reject(new Error(
+            `Storage limit reached for ${file.name}${serverMessage ? `: ${serverMessage}` : '. Check the Supabase project file-size and storage limits.'}`,
+          ))
+        } else {
+          reject(new Error(
+            `Upload failed for ${file.name} (HTTP ${xhr.status})${serverMessage ? `: ${serverMessage}` : ''}`,
+          ))
+        }
       }
     }
-    xhr.onerror = () => reject(new Error(`Upload failed for ${file.name}`))
+    xhr.onerror = () => reject(new Error(
+      `Could not reach Supabase Storage while uploading ${file.name}. Check the connection and try again.`,
+    ))
     xhr.onabort = () => reject(new Error(`Upload cancelled for ${file.name}`))
     xhr.send(file)
   })

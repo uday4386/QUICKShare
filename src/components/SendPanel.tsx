@@ -6,7 +6,11 @@ import {
   finalizeShare,
   uploadFileToSignedUrl,
 } from '../lib/api'
-import { MAX_TEXT_CHARS } from '../lib/constants'
+import {
+  MAX_STORAGE_OBJECT_BYTES,
+  MAX_TEXT_CHARS,
+  UPLOAD_PART_BYTES,
+} from '../lib/constants'
 import { prepareUploadFiles } from '../lib/largeFiles'
 import { formatBytes } from '../lib/format'
 import { isConfigured } from '../lib/supabase'
@@ -54,6 +58,10 @@ export function SendPanel() {
 
   const totalBytes = useMemo(
     () => files.reduce((sum, item) => sum + item.file.size, 0),
+    [files],
+  )
+  const largeFiles = useMemo(
+    () => files.filter(({ file }) => file.size > MAX_STORAGE_OBJECT_BYTES),
     [files],
   )
 
@@ -252,6 +260,15 @@ export function SendPanel() {
       {error ? (
         <div className="mb-3">
           <Alert tone="error" message={error} onClose={() => setError(null)} />
+        </div>
+      ) : null}
+
+      {mode === 'files' && largeFiles.length > 0 && !error ? (
+        <div className="mb-3">
+          <Alert
+            tone="info"
+            message={`${largeFiles.length} large file(s) will be split into ${largeFiles.reduce((sum, { file }) => sum + Math.ceil(file.size / UPLOAD_PART_BYTES), 0)} upload parts and restored as the original file after download. This may take a few minutes.`}
+          />
         </div>
       ) : null}
 

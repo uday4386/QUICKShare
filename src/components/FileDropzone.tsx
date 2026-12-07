@@ -27,19 +27,26 @@ export function FileDropzone({
       let remainingSlots = Math.max(0, MAX_FILES - currentCount)
       let remainingBytes = Math.max(0, MAX_TOTAL_BYTES - currentBytes)
       const kept: File[] = []
+      let tooLargeForShare = 0
+      let tooManyFiles = 0
 
       for (const file of incoming) {
-        if (remainingSlots <= 0) break
-        if (file.size > remainingBytes) continue
+        if (remainingSlots <= 0) {
+          tooManyFiles += 1
+          continue
+        }
+        if (file.size > remainingBytes) {
+          tooLargeForShare += 1
+          continue
+        }
         kept.push(file)
         remainingSlots -= 1
         remainingBytes -= file.size
       }
 
       const messages: string[] = []
-      if (kept.length < incoming.length) {
-        messages.push('Some files skipped due to 1 GB / 50 file limits')
-      }
+      if (tooLargeForShare > 0) messages.push(`${tooLargeForShare} file(s) skipped: a share can contain up to 1 GB total.`)
+      if (tooManyFiles > 0) messages.push(`${tooManyFiles} file(s) skipped: a share can contain up to 50 files.`)
       setHint(messages.length ? messages.join('. ') : null)
       if (kept.length) onAdd(kept)
     },
